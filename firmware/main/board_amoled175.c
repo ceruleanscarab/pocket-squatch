@@ -339,6 +339,17 @@ static void present_task(void* arg) {
 
 void board_present(void) {
     if (!s_panel) return;
+#if TOUCH_DOT
+    if (s_dot_x >= 0 && xTaskGetTickCount() - s_dot_at < pdMS_TO_TICKS(1500)) {
+        uint16_t* b = s_scene[s_draw];
+        for (int dy = -9; dy <= 9; dy++)
+            for (int dx = -9; dx <= 9; dx++) {
+                int x = s_dot_x + dx, y = s_dot_y + dy, r2 = dx * dx + dy * dy;
+                if (x < 0 || y < 0 || x >= BOARD_WIDTH || y >= BOARD_HEIGHT || r2 > 81) continue;
+                b[y * BOARD_WIDTH + x] = r2 > 49 ? 0xFFFF : 0xF800;  // red, ringed in white
+            }
+    }
+#endif
     xSemaphoreTake(s_frame_done, portMAX_DELAY);
     s_showing = s_scene[s_draw];
     s_draw ^= 1;
@@ -366,6 +377,10 @@ void board_backlight(int percent) {
 // ---------------------------------------------------------------- touch
 
 static int s_raw_x, s_raw_y;  // the first finger's raw position, for the log
+// While the touch is being calibrated: a red dot where each touch lands, for a second and a half.
+#define TOUCH_DOT 1
+static volatile int s_dot_x = -1, s_dot_y = -1;
+static volatile TickType_t s_dot_at;
 
 // One read of the CST9217: up to two fingers, 5 bytes each (the second starts 2 bytes later), the
 // count in byte 5, an ack (0xAB) in byte 6; then the ack is written back.
@@ -397,6 +412,7 @@ int board_read_touch(board_touch_t* out, int max) {
         if (sx > BOARD_WIDTH - 1) sx = BOARD_WIDTH - 1;
         if (sy > BOARD_HEIGHT - 1) sy = BOARD_HEIGHT - 1;
         if (count == 0) s_raw_x = rx, s_raw_y = ry;
+        if (count == 0) s_dot_x = (int)sx, s_dot_y = (int)sy, s_dot_at = xTaskGetTickCount();
         out[count].track = (uint8_t)(d[0] >> 4);
         out[count].x = (int16_t)sx;
         out[count].y = (int16_t)sy;

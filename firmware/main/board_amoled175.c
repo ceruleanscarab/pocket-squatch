@@ -1,10 +1,12 @@
 // Waveshare ESP32-S3-Touch-AMOLED-1.75C (round, in the aluminium case): the display, brightness and
 // touch, behind the same board.h as the other boards, so main.cpp, the sim and the scene don't change.
 //
-// The scene is drawn 480x480. This panel is round, 466x466: each frame is scaled to 400x400 (bilinear)
-// and centred, so the circle shows Scene::kRoundR (278) scene px around the middle and only the
-// scene's corners are lost; its round layout (Scene::setRound) keeps everything that matters inside.
-// Touches are mapped back into the scene's 480x480.
+// The scene is drawn 480x480. This panel is round, 466x466: each frame is scaled (bilinear) to fill it,
+// so the circle shows Scene::kRoundRFull (240) scene px around the middle. While a page is open
+// (board_round_view(true)) it's shown at 402x402 in the middle instead, so a circle of
+// Scene::kRoundRPage (278) shows and the pages keep their corners; the change is animated over a few
+// frames. The scene's round layout (Scene::setRound) keeps everything that matters inside either
+// circle. Touches are mapped back into the scene's 480x480 by whichever size is showing.
 //
 // Panel: CO5300 over QSPI (the same commands as the SH8601, so the sh8601 driver runs it), with a
 // 6 px column offset. Touch: CST9217 at 0x5A, read directly (no esp_lcd driver for it). The resets
@@ -54,8 +56,11 @@ static const char* TAG = "board";
 #define PANEL 466
 #define X_GAP 6  // the CO5300's first visible column
 
-#define OUT 400                    // the scene's 480, as shown
-#define OFF 32  // where it starts, across and down (even: these panels want even window edges)
+// The scene's 480 as shown: the whole panel, or a little smaller while a page is open. Every size in
+// between keeps (PANEL - size) / 2, where it starts, even: these panels want even window edges.
+#define OUT_FULL PANEL
+#define OUT_PAGE 402
+#define OUT_STEP 16  // per frame, when changing
 
 #define STRIPE_ROWS 32
 #define STRIPE_BYTES (PANEL * STRIPE_ROWS * 2)
@@ -76,8 +81,11 @@ static uint16_t* s_stripe[2];
 static SemaphoreHandle_t s_stripe_free;
 static bool s_cleared;
 
-static uint16_t s_src[OUT];
-static uint8_t s_frac[OUT];
+static uint16_t s_src[PANEL];
+static uint8_t s_frac[PANEL];
+static volatile int s_out = OUT_FULL, s_off = 0;  // the size showing now, and where it starts
+static volatile int s_out_want = OUT_FULL;
+static int s_ring;  // frames left to send the whole panel (to black out what a bigger frame left)
 
 static bool on_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t* ev, void* ctx) {
     (void)io;
@@ -173,9 +181,9 @@ static esp_err_t init_touch(void) {
     return i2c_master_probe(s_i2c, ADDR_CST9217, 50);
 }
 
-static void init_scaling(void) {
-    for (int i = 0; i < OUT; i++) {
-        float s = (i + 0.5f) * BOARD_WIDTH / OUT - 0.5f;
+static void init_scaling(int out) {
+    for (int i = 0; i < out; i++) {
+        float s = (i + 0.5f) * BOARD_WIDTH / out - 0.5f;
         if (s < 0) s = 0;
         int a = (int)s;
         if (a > BOARD_WIDTH - 2) a = BOARD_WIDTH - 2;
@@ -196,7 +204,7 @@ esp_err_t board_init(void) {
         ESP_RETURN_ON_FALSE(s_scene[i], ESP_ERR_NO_MEM, TAG, "scene buffer");
         memset(s_scene[i], 0, BOARD_WIDTH * BOARD_HEIGHT * 2);
     }
-    init_scaling();
+    init_scaling(s_out);
 
     ESP_RETURN_ON_ERROR(init_panel(), TAG, "panel");
     s_io_lock = xSemaphoreCreateMutex();
@@ -205,7 +213,7 @@ esp_err_t board_init(void) {
     xSemaphoreGive(s_frame_done);
     xTaskCreatePinnedToCore(present_task, "present", 3072, NULL, 4, NULL, 0);
     if (init_touch() != ESP_OK) ESP_LOGW(TAG, "no touch chip answered");
-    ESP_LOGI(TAG, "display ready: the 480x480 scene at 400x400, centred in the circle");
+    ESP_LOGI(TAG, "display ready: the 480x480 scene filling the circle");
     return ESP_OK;
 }
 
@@ -240,7 +248,7 @@ static void send(int x0, int w, int y0, int rows, int cur) {
     if (err != ESP_OK) ESP_LOGE(TAG, "draw at row %d: %s", y0, esp_err_to_name(err));
 }
 
-static uint32_t s_hrow[2][OUT];
+static uint32_t s_hrow[2][PANEL];
 static int s_hrow_src[2] = {-1, -1};
 
 static const uint32_t* scaled_row(const uint16_t* scene, int sy, int keep) {
@@ -249,7 +257,7 @@ static const uint32_t* scaled_row(const uint16_t* scene, int sy, int keep) {
     int slot = s_hrow_src[0] == keep ? 1 : 0;
     const uint16_t* a = scene + sy * BOARD_WIDTH;
     uint32_t* o = s_hrow[slot];
-    for (int ox = 0; ox < OUT; ox++) {
+    for (int ox = 0, out = s_out; ox < out; ox++) {
         int sx = s_src[ox];
         uint32_t fx = s_frac[ox];
         o[ox] = ((SPREAD(a[sx]) * (32 - fx) + SPREAD(a[sx + 1]) * fx) >> 5) & 0x07E0F81Fu;
@@ -270,26 +278,52 @@ static void send_frame(const uint16_t* scene) {
             cur ^= 1;
         }
     }
+    // Growing or shrinking toward the size wanted, a step a frame.
+    if (s_out != s_out_want) {
+        int out = s_out + (s_out_want > s_out ? OUT_STEP : -OUT_STEP);
+        if ((s_out_want - out) * (s_out_want - s_out) <= 0) out = s_out_want;
+        init_scaling(out);
+        s_out = out;
+        s_off = (PANEL - out) / 2;
+        s_ring = 2;
+    }
+    const int out = s_out, off = s_off;
+    // After a change the whole panel goes, black around the scene; otherwise only the scene.
+    const bool ring = s_ring > 0 && out < PANEL;
+    if (s_ring > 0) s_ring--;
+    const int x0 = ring ? 0 : off, w = ring ? PANEL : out, top = ring ? 0 : off, rows = ring ? PANEL : out;
     s_hrow_src[0] = s_hrow_src[1] = -1;
-    for (int oy0 = 0; oy0 < OUT; oy0 += STRIPE_ROWS) {
-        int n = OUT - oy0 < STRIPE_ROWS ? OUT - oy0 : STRIPE_ROWS;
+    for (int y0 = 0; y0 < rows; y0 += STRIPE_ROWS) {
+        int n = rows - y0 < STRIPE_ROWS ? rows - y0 : STRIPE_ROWS;
         xSemaphoreTake(s_stripe_free, portMAX_DELAY);
         uint16_t* stripe = s_stripe[cur];
         for (int r = 0; r < n; r++) {
-            int oy = oy0 + r, sy = s_src[oy];
-            const uint32_t* top = scaled_row(scene, sy, sy + 1);
-            const uint32_t* bot = scaled_row(scene, sy + 1, sy);
+            uint16_t* o = stripe + r * w;
+            const int oy = top + y0 + r - off;  // the row within the scene as shown
+            if (oy < 0 || oy >= out) {
+                memset(o, 0, (size_t)w * 2);
+                continue;
+            }
+            if (ring) {
+                memset(o, 0, (size_t)off * 2);
+                memset(o + off + out, 0, (size_t)(PANEL - off - out) * 2);
+                o += off;
+            }
+            int sy = s_src[oy];
+            const uint32_t* tr = scaled_row(scene, sy, sy + 1);
+            const uint32_t* br = scaled_row(scene, sy + 1, sy);
             uint32_t fy = s_frac[oy];
-            uint16_t* o = stripe + r * OUT;
-            for (int ox = 0; ox < OUT; ox++) {
-                uint32_t v = ((top[ox] * (32 - fy) + bot[ox] * fy) >> 5) & 0x07E0F81Fu;
+            for (int ox = 0; ox < out; ox++) {
+                uint32_t v = ((tr[ox] * (32 - fy) + br[ox] * fy) >> 5) & 0x07E0F81Fu;
                 o[ox] = swap16((uint16_t)(v | (v >> 16)));
             }
         }
-        send(OFF, OUT, OFF + oy0, n, cur);
+        send(x0, w, top + y0, n, cur);
         cur ^= 1;
     }
 }
+
+void board_round_view(bool page) { s_out_want = page ? OUT_PAGE : OUT_FULL; }
 
 static void present_task(void* arg) {
     (void)arg;
@@ -346,7 +380,8 @@ int board_read_touch(board_touch_t* out, int max) {
         const uint8_t* d = buf + i * 5 + (i ? 2 : 0);
         if ((d[0] & 0x0F) != 0x06) continue;  // 6: touching
         int px = (d[1] << 4) | (d[3] >> 4), py = (d[2] << 4) | (d[3] & 0x0F);
-        float sx = (px - OFF + 0.5f) * BOARD_WIDTH / OUT, sy = (py - OFF + 0.5f) * BOARD_HEIGHT / OUT;
+        const int off = s_off, out = s_out;
+        float sx = (px - off + 0.5f) * BOARD_WIDTH / out, sy = (py - off + 0.5f) * BOARD_HEIGHT / out;
         if (sx < 0) sx = 0;
         if (sy < 0) sy = 0;
         if (sx > BOARD_WIDTH - 1) sx = BOARD_WIDTH - 1;

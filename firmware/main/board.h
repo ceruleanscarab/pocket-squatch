@@ -38,6 +38,9 @@ uint16_t* board_draw_buffer(void);
 // Shows the drawn buffer from the next refresh and waits for the swap, so the next frame
 // can be drawn into the buffer that just left the screen.
 void board_present(void);
+// The round 1.75C only: show the scene filling the circle (false), or a little smaller so a page's
+// corners show (true); see Scene::roundZoomedOut. Changes over a few frames.
+void board_round_view(bool page);
 
 void board_backlight(int percent);  // on the AMOLED: the panel's own brightness
 // The panel itself asleep (false) or awake (true), for the screen-off time. The AMOLED's

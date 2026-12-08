@@ -444,6 +444,9 @@ void gameLoop(void*) {
         Canvas canvas(board_draw_buffer(), BOARD_WIDTH, BOARD_HEIGHT);
         gScene.draw(canvas);
         drawMs += millis() - t0;
+#if CONFIG_SQUATCH_BOARD_AMOLED_175
+        board_round_view(gScene.roundZoomedOut());  // a page open: a little smaller, so its corners show
+#endif
         board_present();
 
         ++frames;

@@ -213,10 +213,10 @@ int main(int argc, char** argv) {
     if (readSettings(settingsPath, settings)) scene.setSettings(settings);
     std::vector<uint16_t> fb(kSize * kSize);
     Canvas canvas(fb.data(), kSize, kSize);
-    // On the round board only a circle of Scene::kRoundR around the middle shows: black out the rest.
+    // On the round board only a circle of scene.roundR() around the middle shows: black out the rest.
     auto maskRound = [&]() {
         if (!roundScreen) return;
-        const float r2 = Scene::kRoundR * Scene::kRoundR;
+        const float R = scene.roundR(), r2 = R * R;
         for (int y = 0; y < kSize; y++)
             for (int x = 0; x < kSize; x++) {
                 const float dx = x + 0.5f - kSize / 2.0f, dy = y + 0.5f - kSize / 2.0f;

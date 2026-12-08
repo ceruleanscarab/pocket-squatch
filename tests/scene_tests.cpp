@@ -2119,10 +2119,11 @@ static void testRoundLayout() {
         FILE* f = std::fopen(path, "wb");
         if (!f) return;
         std::fprintf(f, "P6 %d %d 255\n", Scene::kSize, Scene::kSize);
+        const float R = d.scene.roundR();
         for (int y = 0; y < Scene::kSize; y++)
             for (int x = 0; x < Scene::kSize; x++) {
                 const float dx = x + 0.5f - 240, dy = y + 0.5f - 240;
-                uint16_t p = dx * dx + dy * dy > Scene::kRoundR * Scene::kRoundR ? 0 : fb[y * Scene::kSize + x];
+                uint16_t p = dx * dx + dy * dy > R * R ? 0 : fb[y * Scene::kSize + x];
                 unsigned char b[3] = {(unsigned char)((p >> 11) << 3), (unsigned char)(((p >> 5) & 63) << 2), (unsigned char)((p & 31) << 3)};
                 std::fwrite(b, 1, 3, f);
             }
@@ -2149,6 +2150,7 @@ static void testRoundLayout() {
     d.settle();
     shot(d, "paddock");
     in(d, "footprints", d.scene.footprintArea());
+    in(d, "tray handle (shut)", d.scene.handleArea());
     d.openTray();
     shot(d, "tray");
     for (int i = 0; i < d.scene.slotCount(); i++) in(d, "main tray slot", d.scene.slotArea(i));

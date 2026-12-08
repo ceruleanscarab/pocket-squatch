@@ -309,9 +309,15 @@ public:
         bigText_ = on;
         sceneryKey_ = -1;
     }
-    // A round screen (the 1.75C): the scene is shown so that only a circle of kRoundR scene px
-    // around the middle is seen, and the top bar, the care tray and the pages keep inside it.
-    static constexpr float kRoundR = 278;
+    // A round screen (the 1.75C). The paddock and the tray fill the whole circle: only a circle of
+    // kRoundRFull scene px around the middle is seen. While a page (an overlay) is open the board
+    // shows the scene a little smaller, so a circle of kRoundRPage is seen and the pages' corners
+    // keep their buttons. Either way the top bar, the tray and every button keep inside roundR().
+    static constexpr float kRoundRFull = 240, kRoundRPage = 278;
+    bool roundZoomedOut() const { return round_ && overlay_ != Overlay::None; }
+    float roundR() const { return roundZoomedOut() ? kRoundRPage : kRoundRFull; }
+    // How far down a touch counts as on the top bar (lower on the round screen's full view).
+    int stripTouchH() const { return round_ && !roundZoomedOut() ? 124 : kStripTouchH; }
     void setRound(bool on) { round_ = on; }
     bool round() const { return round_; }
     bool insideRound(const Rect& r, float margin = 0) const;  // every corner within the circle
@@ -333,7 +339,7 @@ public:
     Rect gameQuitAreaRaw() const;
     Rect updateAreaRaw() const;
   public:
-    int trayH() const { return round_ ? 204 : kTrayH; }
+    int trayH() const { return round_ ? 227 : kTrayH; }
     bool bigText() const { return bigText_; }
 
     void setCompact(bool on) {

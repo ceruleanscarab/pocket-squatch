@@ -689,14 +689,14 @@ void Scene::touch(const TouchEvent& e) {
         waking_ = fingers_ != 0;
         return;
     }
-    if (e.phase != TouchPhase::Up && e.y >= kStripTouchH) {  // its eyes follow your finger
+    if (e.phase != TouchPhase::Up && e.y >= stripTouchH()) {  // its eyes follow your finger
         fingerX_ = e.x;
         fingerY_ = e.y;
         fingerUntil_ = now_ + 1500;
     }
     // Berry Catch: the basket goes wherever the finger is.
     if (overlay_ == Overlay::Game && game_ == Game::Berry && !gameOver_ && e.phase != TouchPhase::Up &&
-        e.y >= kStripTouchH)
+        e.y >= stripTouchH())
         basketX_ = std::max(60.0f, std::min(420.0f, static_cast<float>(e.x)));
     // Grooming: brushing is wherever the finger goes, a little for every bit it moves.
     if (overlay_ == Overlay::Game && game_ == Game::Groom && !gameOver_ &&
@@ -867,7 +867,7 @@ void Scene::handle(const Gesture& g) {
         case GestureType::Tap: onTap(g.x, g.y); break;
         case GestureType::LongPress: break;  // lifting it taps, as a quick press would
         case GestureType::TwoFingerTap:
-            if (g.y >= kStripTouchH && !(trayOpen() && g.y >= trayTop() - 44)) doScold();
+            if (g.y >= stripTouchH() && !(trayOpen() && g.y >= trayTop() - 44)) doScold();
             break;
         case GestureType::DragStart: onDragStart(g); break;
         case GestureType::DragMove: onDragMove(g); break;
@@ -881,7 +881,7 @@ void Scene::onTap(int x, int y) {
         else overlay_ = Overlay::Stats;
         return;
     }
-    if (y < kStripTouchH) {
+    if (y < stripTouchH()) {
         overlay_ = Overlay::Stats;
         return;
     }
@@ -1021,7 +1021,7 @@ void Scene::onDragStart(const Gesture& g) {
         }
         return;
     }
-    if (g.startY < kStripTouchH) return;
+    if (g.startY < stripTouchH()) return;
     if (held_ == Item::None && fetch_ == Fetch::Lying && coneArea().contains(g.startX, g.startY)) {
         drag_ = DragMode::Toss;  // picked up; it goes where it's flicked
         onDragMove(g);
@@ -3144,7 +3144,7 @@ Scene::Rect Scene::fitRound(Rect r) const {
 }
 
 bool Scene::insideRound(const Rect& r, float margin) const {
-    const float lim = (kRoundR - margin) * (kRoundR - margin);
+    const float R = roundR(), lim = (R - margin) * (R - margin);
     for (int k = 0; k < 4; k++) {
         const float x = (k & 1 ? r.x + r.w : r.x) - 240.0f, y = (k & 2 ? r.y + r.h : r.y) - 240.0f;
         if (x * x + y * y > lim) return false;
@@ -3195,10 +3195,11 @@ Scene::Rect Scene::messArea(int i) const {
 }
 
 Scene::Rect Scene::handleArea() const {
-    return {160, std::min(static_cast<int>(trayTop()) - 44, S - 64), 160, 64};
+    // (on the round screen it sits higher when the tray is shut, where the circle is still wide)
+    return {160, std::min(static_cast<int>(trayTop()) - 44, round_ ? 392 : S - 64), 160, 64};
 }
 
-Scene::Rect Scene::footprintAreaRaw() const { return round_ ? Rect{320, 0, 108, kStripTouchH} : Rect{S - 96, 0, 96, kStripTouchH}; }
+Scene::Rect Scene::footprintAreaRaw() const { return round_ ? (roundZoomedOut() ? Rect{320, 0, 108, kStripTouchH} : Rect{312, 70, 88, 64}) : Rect{S - 96, 0, 96, kStripTouchH}; }
 
 int Scene::slotCount() const {
     switch (page_) {
@@ -3213,8 +3214,8 @@ Scene::Rect Scene::slotArea(int i) const {
     if (round_) {  // two rows of up to three, centred, so the circle doesn't cut them off
         const int n = slotCount(), perRow = n <= 4 ? 2 : 3, row = i / perRow;
         const int inRow = std::min(perRow, n - row * perRow), col = i % perRow;
-        const int w = 104, h = 80;
-        return {240 - inRow * w / 2 + col * w, static_cast<int>(trayTop()) + 16 + row * (h + 4), w, h};
+        const int w = perRow == 3 ? 92 : 104, h = 76;
+        return {240 - inRow * w / 2 + col * w, static_cast<int>(trayTop()) + 20 + row * (h + 4), w, h};
     }
     int w = S / slotCount();
     return {i * w, static_cast<int>(trayTop()) + 20, w, kTrayH - 20};
@@ -4993,14 +4994,15 @@ void Scene::drawStrip(Canvas& c) {
     // lower so the circle doesn't cut its ends off (the sick cross takes the sun's place there).
     struct Places { float cy, hunger, happy, clean, sun, sick, battery, foot, count; };
     static constexpr Places kSquare{22, 24, 100, 176, 252, 318, 330, 410, 426};
-    static constexpr Places kRound{39, 70, 134, 196, 266, 266, 288, 344, 358};
-    const Places& P = round_ ? kRound : kSquare;
+    static constexpr Places kRound{39, 70, 134, 196, 266, 266, 288, 344, 358};       // a page open (zoomed out)
+    static constexpr Places kRoundFull{95, 86, 150, 212, 282, 282, 304, 360, 374};  // the full circle
+    const Places& P = !round_ ? kSquare : roundZoomedOut() ? kRound : kRoundFull;
     const float dy = P.cy - 22;  // the square bar's drawing, moved down this far
 
     const State& s = sim_.state();
     const bool live = hatched();
     const float pulse = 0.5f + 0.5f * static_cast<float>(std::sin(t_ * 6));
-    if (round_) c.fillRoundRect(56, 20, 368, 38, 16, kUiDark, 0.55f);
+    if (round_) c.fillRoundRect(roundZoomedOut() ? 56 : 66, P.cy - 19, roundZoomedOut() ? 368 : 348, 38, 16, kUiDark, 0.55f);
     else c.fillRoundRect(6, 4, S - 12, 36, 12, kUiDark, 0.55f);
 
     // icon size grows a little while it needs attention
@@ -5095,7 +5097,7 @@ void Scene::drawToast(Canvas& c) {
     float tw = 0;
     for (int i = 0; i < n; i++) tw = std::max(tw, static_cast<float>(Canvas::textWidth(wrapped[i], ls)));
     const float w = tw + 28, h = 18 + Canvas::textHeight(ls) + (n - 1) * lineStep(ls);
-    const float ty = round_ ? 64 : 50;  // under the round top bar
+    const float ty = !round_ ? 50 : roundZoomedOut() ? 64 : 120;  // under the round top bar
     c.fillRoundRect(240 - w / 2, ty, w, h, 16, kUiDark, 0.8f);
     for (int i = 0; i < n; i++) c.text(240, ty + 9 + i * lineStep(ls), wrapped[i], ls, kUiLight, Align::Center);
 }

@@ -165,7 +165,8 @@ Wiki: https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-4B
   (`trayH`), toasts, the game header and every page button inside the circle (`fitRound` trims a button's outer edge,
   then moves it in). Seen on hardware 2026-12-08 (the first build showed it at 400x400 with a black ring).
   `testRoundLayout` checks every button; `SQUATCH_ROUND_SHOTS=dir ./build/squatch-scene-tests` saves each page as it
-  would look; `squatch-pc --round` shows it. Not yet run on hardware.
+  would look; `squatch-pc --round` shows it. Ran first on 2026-12-08 (about 10 fps); its touch layer is turned 180°
+  from the panel (flipped in `board_read_touch`).
 - Barn case for the AMOLED-1.8 in its stock black case: `case/barn_case.py` (manifold3d + trimesh) writes multi-colour
   parts to `case/out/` (walls, roof, trim, base, sign; back door separately) with print notes. Pocket depth is a guess
   (13 mm) until measured; `--depth`, `--sign`. Personalised signs go to `case/personal/` (git-ignored).

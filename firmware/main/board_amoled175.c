@@ -54,6 +54,8 @@ static const char* TAG = "board";
 #define ADDR_CST9217 0x5A
 
 #define PANEL 466
+#define TOUCH_DX 18  // the touch layer's offset from the picture, in panel px (measured, roughly)
+#define TOUCH_DY 6
 #define X_GAP 6  // the CO5300's first visible column
 
 // The scene's 480 as shown: the whole panel, or a little smaller while a page is open. Every size in
@@ -363,6 +365,8 @@ void board_backlight(int percent) {
 
 // ---------------------------------------------------------------- touch
 
+static int s_raw_x, s_raw_y;  // the first finger's raw position, for the log
+
 // One read of the CST9217: up to two fingers, 5 bytes each (the second starts 2 bytes later), the
 // count in byte 5, an ack (0xAB) in byte 6; then the ack is written back.
 int board_read_touch(board_touch_t* out, int max) {
@@ -381,21 +385,26 @@ int board_read_touch(board_touch_t* out, int max) {
         if ((d[0] & 0x0F) != 0x06) continue;  // 6: touching
         int px = (d[1] << 4) | (d[3] >> 4), py = (d[2] << 4) | (d[3] & 0x0F);
         // The touch layer sits turned half a turn from the picture (seen on the first board, 2026-12-08).
-        px = PANEL - 1 - px;
-        py = PANEL - 1 - py;
+        // It also reads about 18 px left of (and a little above) the finger: centre taps came out near
+        // 215,225 instead of 233,233.
+        const int rx = px, ry = py;
+        px = PANEL - 1 - px + TOUCH_DX;
+        py = PANEL - 1 - py + TOUCH_DY;
         const int off = s_off, shown = s_out;
         float sx = (px - off + 0.5f) * BOARD_WIDTH / shown, sy = (py - off + 0.5f) * BOARD_HEIGHT / shown;
         if (sx < 0) sx = 0;
         if (sy < 0) sy = 0;
         if (sx > BOARD_WIDTH - 1) sx = BOARD_WIDTH - 1;
         if (sy > BOARD_HEIGHT - 1) sy = BOARD_HEIGHT - 1;
+        if (count == 0) s_raw_x = rx, s_raw_y = ry;
         out[count].track = (uint8_t)(d[0] >> 4);
         out[count].x = (int16_t)sx;
         out[count].y = (int16_t)sy;
         count++;
     }
     static int s_was = 0;  // where each touch lands, for checking the calibration in the log
-    if (count > 0 && s_was == 0) ESP_LOGI(TAG, "touch at scene %d,%d", out[0].x, out[0].y);
+    if (count > 0 && s_was == 0)
+        ESP_LOGI(TAG, "touch at scene %d,%d (panel raw %d,%d)", out[0].x, out[0].y, s_raw_x, s_raw_y);
     s_was = count;
     return count;
 }

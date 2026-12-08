@@ -380,6 +380,9 @@ int board_read_touch(board_touch_t* out, int max) {
         const uint8_t* d = buf + i * 5 + (i ? 2 : 0);
         if ((d[0] & 0x0F) != 0x06) continue;  // 6: touching
         int px = (d[1] << 4) | (d[3] >> 4), py = (d[2] << 4) | (d[3] & 0x0F);
+        // The touch layer sits turned half a turn from the picture (seen on the first board, 2026-12-08).
+        px = PANEL - 1 - px;
+        py = PANEL - 1 - py;
         const int off = s_off, shown = s_out;
         float sx = (px - off + 0.5f) * BOARD_WIDTH / shown, sy = (py - off + 0.5f) * BOARD_HEIGHT / shown;
         if (sx < 0) sx = 0;

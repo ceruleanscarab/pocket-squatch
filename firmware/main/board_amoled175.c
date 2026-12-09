@@ -56,6 +56,8 @@ static const char* TAG = "board";
 #define PANEL 466
 #define TOUCH_DX 18  // the touch layer's offset from the picture, in panel px (measured, roughly)
 #define TOUCH_DY 6
+// While the touch is being calibrated: a red dot where each touch lands, for a second and a half.
+#define TOUCH_DOT 1
 #define X_GAP 6  // the CO5300's first visible column
 
 // The scene's 480 as shown: the whole panel, or a little smaller while a page is open. Every size in
@@ -83,6 +85,8 @@ static uint16_t* s_stripe[2];
 static SemaphoreHandle_t s_stripe_free;
 static bool s_cleared;
 
+static volatile int s_dot_x = -1, s_dot_y = -1;
+static volatile TickType_t s_dot_at;
 static uint16_t s_src[PANEL];
 static uint8_t s_frac[PANEL];
 static volatile int s_out = OUT_FULL, s_off = 0;  // the size showing now, and where it starts
@@ -377,10 +381,6 @@ void board_backlight(int percent) {
 // ---------------------------------------------------------------- touch
 
 static int s_raw_x, s_raw_y;  // the first finger's raw position, for the log
-// While the touch is being calibrated: a red dot where each touch lands, for a second and a half.
-#define TOUCH_DOT 1
-static volatile int s_dot_x = -1, s_dot_y = -1;
-static volatile TickType_t s_dot_at;
 
 // One read of the CST9217: up to two fingers, 5 bytes each (the second starts 2 bytes later), the
 // count in byte 5, an ack (0xAB) in byte 6; then the ack is written back.

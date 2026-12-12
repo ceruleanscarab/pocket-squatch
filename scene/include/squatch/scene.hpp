@@ -122,7 +122,7 @@ public:
     // Where the holiday decoration stands: by the right edge, or on a round screen far enough in
     // that the circle doesn't cut it off (and clear of the tray's handle).
     float decoX() const { return round_ ? 356.0f : 448.0f; }
-    float decoY() const { return round_ ? 400.0f : 392.0f; }
+    float decoY() const { return round_ ? 394.0f : 392.0f; }
     // Visitors: now and then an animal drops by for a while: a bunny, a bird, a deer at dawn
     // or dusk, a duck (with ducklings in spring), a butterfly in the warm months, an owl at
     // night. Tap one and it hurries off. Only while the screen is on, never in the way.

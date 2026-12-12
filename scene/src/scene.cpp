@@ -21,7 +21,7 @@ constexpr float kLeftTreeX = 48, kLeftTreeBase = 344;
 constexpr float kRightTreeX = 432, kRightTreeBase = 334;
 constexpr float kStumpX = 388, kStumpY = 362;
 constexpr float kFireX = 96, kFireY = 392;
-constexpr float kPumpkinX = 448, kPumpkinY = 392;
+// The holiday decoration's spot is Scene::decoX(), decoY(): further in on a round screen.
 constexpr float kHideX = 74, kHideY = 290;   // peeking out from behind the left tree
 constexpr float kHideHorseX = 40;             // the hiding foal's middle, just behind the apple tree's trunk
 constexpr float kEggX = 240, kEggY = 288;
@@ -735,17 +735,17 @@ void Scene::previewDate(int month, int day) {
 
 // Where a holiday's decoration stands (the pumpkin's spot): tap it.
 Scene::Rect Scene::pumpkinArea() const {
-    if (holiday() == Holiday::Christmas) return {static_cast<int>(kPumpkinX) - 36, static_cast<int>(kPumpkinY) - 96, 72, 104};
+    if (holiday() == Holiday::Christmas) return {static_cast<int>(decoX()) - 36, static_cast<int>(decoY()) - 96, 72, 104};
     if (holiday() == Holiday::Thanksgiving)  // wherever it has strutted to
-        return {static_cast<int>(kPumpkinX) - 120, static_cast<int>(kPumpkinY) - 44, 152, 70};
-    return {static_cast<int>(kPumpkinX) - 32, static_cast<int>(kPumpkinY) - 38, 64, 64};
+        return {static_cast<int>(decoX()) - 120, static_cast<int>(decoY()) - 44, 152, 70};
+    return {static_cast<int>(decoX()) - 32, static_cast<int>(decoY()) - 38, 64, 64};
 }
 
 void Scene::tapPumpkin() {
     say("BOO!", true);
     cue(Cue::Boo);
     for (int i = 0; i < 6; i++)
-        spawn(ParticleKind::Sparkle, kPumpkinX + (rand01() - 0.5f) * 40, kPumpkinY - 20 - rand01() * 20, 0, -40, 700);
+        spawn(ParticleKind::Sparkle, decoX() + (rand01() - 0.5f) * 40, decoY() - 20 - rand01() * 20, 0, -40, 700);
     if (hatched() && !hiding() && !sim_.state().asleep) {
         react(React::Flinch, 700);
         giggleAt_ = now_ + 800;  // then it giggles
@@ -3552,7 +3552,7 @@ void Scene::drawScenery(Canvas& c) {
 
 void Scene::tapDecoration() {
     const bool chatty = hatched() && !hiding() && !sim_.state().asleep;
-    const float x = kPumpkinX, y = kPumpkinY;
+    const float x = decoX(), y = decoY();
     switch (holiday()) {
         case Holiday::Thanksgiving:
             say("GOBBLE GOBBLE!", true);
@@ -3598,7 +3598,7 @@ void Scene::tapDecoration() {
 }
 
 void Scene::drawDecoration(Canvas& c) {
-    const float x = kPumpkinX, y = kPumpkinY, t = static_cast<float>(t_);
+    const float x = decoX(), y = decoY(), t = static_cast<float>(t_);
     switch (holiday()) {
         case Holiday::Thanksgiving: {  // a turkey with things to do: struts, pecks, shows off its tail
             // A 15-second routine: strut left, peck, strut right, peck, puff up and fan the tail.
@@ -3749,7 +3749,7 @@ void Scene::drawFireworks(Canvas& c) {
 }
 
 void Scene::drawPumpkin(Canvas& c, bool lit) {
-    const float x = kPumpkinX, y = kPumpkinY;
+    const float x = decoX(), y = decoY();
     if (lit) c.glow(x, y - 4, 46, 0xFF9A2E, 0.55f * dark_);
     c.fillEllipse(x, y + 16, 22, 5, 0x000000, 0.2f);
     const Rgb skin = sh(0xE37B1C), rib = sh(0xC4620F);

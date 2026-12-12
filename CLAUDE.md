@@ -178,6 +178,10 @@ Wiki: https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-4B
   `board_touch_cal_adjust` (scene px at the page view -> panel px) and keeps it in NVS (`storage::saveTouchCal`,
   key `touch_cal`); "like new" erases it. Built in: 18 px right, 2 px down (`TOUCH_DX/DY`). `testTouchCalibration`.
   Not yet run on hardware.
+  The holiday decoration (pumpkin, Christmas tree, ...) stands at `decoX()/decoY()`: by the right edge, or on the
+  round screen at 356,400, inside the circle and clear of the tray's handle (checked in `testRoundLayout`).
+  With the screen off the chip naps and lets go of every pin (`CONFIG_PM_SLP_DISABLE_GPIO`); this board's resets are
+  plain pins, so `keep_pins_in_sleep` (`gpio_sleep_sel_dis`) holds them, or the touch chip hangs and a tap can't wake it.
 - Barn case for the AMOLED-1.8 in its stock black case: `case/barn_case.py` (manifold3d + trimesh) writes multi-colour
   parts to `case/out/` (walls, roof, trim, base, sign; back door separately) with print notes. Pocket depth is a guess
   (13 mm) until measured; `--depth`, `--sign`. Personalised signs go to `case/personal/` (git-ignored).

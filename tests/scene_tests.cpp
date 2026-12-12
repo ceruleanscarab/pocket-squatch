@@ -2255,6 +2255,21 @@ static void testRoundLayout() {
     d.sim.setName("STAR");
     d.settle();
     shot(d, "paddock");
+    {  // each holiday's decoration: inside the circle, and not under the tray's handle
+        const int dates[][2] = {{12, 22}, {10, 31}, {11, 26}, {2, 14}, {7, 4}};
+        const Scene::Rect h = d.scene.handleArea();
+        for (auto& md : dates) {
+            d.scene.previewDate(md[0], md[1]);
+            const Scene::Rect r = d.scene.pumpkinArea();
+            in(d, "holiday decoration", r);
+            CHECK(r.x + r.w <= h.x || h.x + h.w <= r.x || r.y + r.h <= h.y || h.y + h.h <= r.y);
+        }
+        d.scene.previewDate(12, 22);
+        d.settle();
+        shot(d, "christmas");
+        d.scene.previewDate(6, 10);
+        d.settle();
+    }
     in(d, "footprints", d.scene.footprintArea());
     in(d, "tray handle (shut)", d.scene.handleArea());
     d.openTray();

@@ -33,7 +33,7 @@ public:
         int cy() const { return y + h / 2; }
     };
 
-    enum class Overlay : uint8_t { None, Stats, Gallery, Trails, Settings, Name, Game, StartOver, Wifi };
+    enum class Overlay : uint8_t { None, Stats, Gallery, Trails, Settings, Name, Game, StartOver, Wifi, Touch };
 
     // Things you can pick up from the tray and give to Squatch.
     enum class Item : uint8_t { None, Berries, Fish, Roots, Brush, Poultice, Pinecone };
@@ -298,6 +298,39 @@ public:
         return r;
     }
     Rect privacyArea() const;
+    // Touch calibration, for a board whose touch layer doesn't sit quite on its picture (the round
+    // 1.75C): a TOUCH button on the settings page opens a page where a dot shows where each tap
+    // landed. FIX IT shows kTouchTargets targets one at a time; from the taps on them comes a
+    // correction, in scene px as the page is shown: where a touch really was = a * reported + b,
+    // on each axis. The scale is only used when it's clearly off (kTouchScaleMin), since five taps
+    // can't measure a small one; otherwise a = 1 and b is the average miss. The board takes it
+    // (true once per fit), applies it to its touch readings and keeps it. RESET asks the board to
+    // go back to its built-in numbers (true once per press).
+    struct TouchFit {
+        float ax = 1, bx = 0, ay = 1, by = 0;
+    };
+    static constexpr int kTouchTargets = 5;
+    static constexpr int kTouchReach = 90;           // a tap further than this from the target doesn't count
+    static constexpr float kTouchScaleMin = 0.06f;   // a scale closer to 1 than this is taken as 1
+    static constexpr float kTouchScaleMax = 0.15f;   // and one further off is not believed
+    void setTouchCalAvailable(bool on) { touchAvailable_ = on; }
+    bool takeTouchFit(TouchFit& out) {
+        const bool r = touchFitReady_;
+        touchFitReady_ = false;
+        if (r) out = touchFit_;
+        return r;
+    }
+    bool takeTouchReset() {
+        const bool r = touchReset_;
+        touchReset_ = false;
+        return r;
+    }
+    Rect touchButtonArea() const;  // on the settings page; {0,0,0,0} when not offered
+    Rect touchFixArea() const;     // on the touch page: FIX IT, RESET, DONE
+    Rect touchResetArea() const;
+    Rect touchDoneArea() const;
+    int touchStep() const { return touchStep_; }  // 0: the page; 1..kTouchTargets: that target is up
+    static void touchTarget(int step, int& x, int& y);  // where target 1..kTouchTargets is
     // Touch slop for a small screen (see GestureReader::setSlop).
     void setTouchSlop(int px) { gestures_.setSlop(px); }
     // The owner's first name (from the board's setup page; never in the save or the backups): the pet
@@ -555,6 +588,17 @@ private:
     bool bigText_ = false;
     bool trailsAvailable_ = true;
     bool privacyAvailable_ = false, privacyRequest_ = false;
+    bool touchAvailable_ = false, touchFitReady_ = false, touchReset_ = false;
+    TouchFit touchFit_;
+    int touchStep_ = 0, touchMisses_ = 0;
+    int16_t touchTapX_[kTouchTargets] = {}, touchTapY_[kTouchTargets] = {};
+    int touchDotX_ = -1, touchDotY_ = 0;  // the last tap on the touch page, to show
+    enum class TouchNote : uint8_t { None, Fixed, Reset, GaveUp };
+    TouchNote touchNote_ = TouchNote::None;
+    void touchPageTap(int x, int y);
+    void finishTouchFit();
+    void drawTouch(Canvas& c);
+    bool fourSettingButtons() const { return touchAvailable_ && (wifiAvailable_ || privacyAvailable_); }
     bool welcome_ = false, welcomeDone_ = false;
     uint32_t findMeUntil_ = 0, findMeNextCall_ = 0;
     bool chargeCall_ = false, findMeQuiet_ = false;

@@ -167,6 +167,12 @@ Wiki: https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-4B
   `testRoundLayout` checks every button; `SQUATCH_ROUND_SHOTS=dir ./build/squatch-scene-tests` saves each page as it
   would look; `squatch-pc --round` shows it. Ran first on 2026-12-08 (about 10 fps); its touch layer is turned 180°
   from the panel (flipped in `board_read_touch`).
+  Touch calibration (round board only, `Scene::setTouchCalAvailable`): Settings has a fourth button, TOUCH
+  (`Overlay::Touch`): a dot shows where each tap landed; FIX IT puts up 5 targets and fits a shift per axis (a scale only
+  when it's 6-15% off: `finishTouchFit`); RESET goes back to the built-in numbers. main.cpp passes the fit to
+  `board_touch_cal_adjust` (scene px at the page view -> panel px) and keeps it in NVS (`storage::saveTouchCal`,
+  key `touch_cal`); "like new" erases it. Built in: 18 px right, 2 px down (`TOUCH_DX/DY`). `testTouchCalibration`.
+  Not yet run on hardware.
 - Barn case for the AMOLED-1.8 in its stock black case: `case/barn_case.py` (manifold3d + trimesh) writes multi-colour
   parts to `case/out/` (walls, roof, trim, base, sign; back door separately) with print notes. Pocket depth is a guess
   (13 mm) until measured; `--depth`, `--sign`. Personalised signs go to `case/personal/` (git-ignored).

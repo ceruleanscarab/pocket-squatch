@@ -204,6 +204,7 @@ int main(int argc, char** argv) {
     scene.setDetail(detail);
     scene.setBigText(bigText);
     scene.setRound(roundScreen);
+    scene.setTouchCalAvailable(roundScreen);  // the page only; the mouse needs no correcting
     scene.setOwnerName(owner);
     scene.setBattery(battery, charging);
     if (weather.sky != Sky::Unknown) scene.setWeather(weather);

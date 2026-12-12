@@ -212,6 +212,33 @@ void saveBedtime(int sleepHour, int wakeHour) {
     nvs_close(h);
 }
 
+bool loadTouchCal(float out[4]) {
+    nvs_handle_t h;
+    if (nvs_open(kNamespace, NVS_READONLY, &h) != ESP_OK) return false;
+    float v[4];
+    size_t len = sizeof v;
+    const bool got = nvs_get_blob(h, "touch_cal", v, &len) == ESP_OK && len == sizeof v;
+    nvs_close(h);
+    if (got) std::memcpy(out, v, sizeof v);
+    return got;
+}
+
+void saveTouchCal(const float cal[4]) {
+    nvs_handle_t h;
+    if (nvs_open(kNamespace, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_blob(h, "touch_cal", cal, 4 * sizeof(float));
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+void clearTouchCal() {
+    nvs_handle_t h;
+    if (nvs_open(kNamespace, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_erase_key(h, "touch_cal");
+    nvs_commit(h);
+    nvs_close(h);
+}
+
 void ownerName(char* out, size_t n) {
     if (n) out[0] = '\0';
     nvs_handle_t h;

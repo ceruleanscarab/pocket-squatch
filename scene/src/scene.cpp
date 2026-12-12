@@ -391,21 +391,123 @@ Scene::Rect Scene::settingButtonArea(int row, bool plus) const {
 
 // With Wi-Fi on the board the bottom row holds three buttons: Start over, Wi-Fi, Done.
 // Two buttons along the bottom, or three with WI-FI (the boards) or PRIVACY (the store phone app).
+// Four where touch calibration is offered too (the round board): Start over, Wi-Fi, Touch, Done.
+static Scene::Rect settingFourth(int i, bool round) {
+    const int w = round ? 85 : 100, gap = 6, x0 = 240 - (4 * w + 3 * gap) / 2;
+    return {x0 + i * (w + gap), kSetY + kSetH - 84, w, 72};
+}
 Scene::Rect Scene::settingsDoneAreaRaw() const {
+    if (fourSettingButtons()) return settingFourth(3, round_);
     if (wifiAvailable_ || privacyAvailable_) return {S / 2 + 76, kSetY + kSetH - 84, 132, 72};
     return {S / 2 + 12, kSetY + kSetH - 84, 196, 72};
 }
 Scene::Rect Scene::startOverAreaRaw() const {
+    if (fourSettingButtons()) return settingFourth(0, round_);
     if (wifiAvailable_ || privacyAvailable_) return {S / 2 - 208, kSetY + kSetH - 84, 132, 72};
     return {S / 2 - 208, kSetY + kSetH - 84, 196, 72};
 }
 Scene::Rect Scene::privacyAreaRaw() const {
     if (!privacyAvailable_ || wifiAvailable_) return {0, 0, 0, 0};
+    if (fourSettingButtons()) return settingFourth(1, round_);
     return {S / 2 - 66, kSetY + kSetH - 84, 132, 72};
 }
 Scene::Rect Scene::wifiButtonAreaRaw() const {
     if (!wifiAvailable_) return {0, 0, 0, 0};
+    if (fourSettingButtons()) return settingFourth(1, round_);
     return {S / 2 - 66, kSetY + kSetH - 84, 132, 72};
+}
+Scene::Rect Scene::touchButtonArea() const {
+    if (!touchAvailable_) return {0, 0, 0, 0};
+    if (fourSettingButtons()) return fitRound(settingFourth(2, round_));
+    return fitRound({S / 2 - 66, kSetY + kSetH - 84, 132, 72});
+}
+// The touch page's own three: Fix it, Reset, Done.
+Scene::Rect Scene::touchFixArea() const { return fitRound({S / 2 - 208, kSetY + kSetH - 84, 132, 72}); }
+Scene::Rect Scene::touchResetArea() const { return fitRound({S / 2 - 66, kSetY + kSetH - 84, 132, 72}); }
+Scene::Rect Scene::touchDoneArea() const { return fitRound({S / 2 + 76, kSetY + kSetH - 84, 132, 72}); }
+
+void Scene::touchTarget(int step, int& x, int& y) {
+    static const int16_t at[kTouchTargets][2] = {{240, 240}, {240, 104}, {376, 240}, {240, 376}, {104, 240}};
+    const int i = std::max(1, std::min(kTouchTargets, step)) - 1;
+    x = at[i][0];
+    y = at[i][1];
+}
+
+void Scene::touchPageTap(int x, int y) {
+    if (touchStep_ == 0) {
+        if (touchDoneArea().contains(x, y)) {
+            overlay_ = Overlay::Settings;
+            cue(Cue::Tick);
+        } else if (touchFixArea().contains(x, y)) {
+            touchStep_ = 1;
+            touchMisses_ = 0;
+            touchNote_ = TouchNote::None;
+            touchDotX_ = -1;
+            cue(Cue::Tick);
+        } else if (touchResetArea().contains(x, y)) {
+            touchReset_ = true;
+            touchNote_ = TouchNote::Reset;
+            touchDotX_ = -1;
+            cue(Cue::Tick);
+        } else {  // anywhere else: show where it landed
+            touchDotX_ = x;
+            touchDotY_ = y;
+            cue(Cue::Tick);
+        }
+        return;
+    }
+    int tx, ty;
+    touchTarget(touchStep_, tx, ty);
+    const int dx = x - tx, dy = y - ty;
+    if (dx * dx + dy * dy > kTouchReach * kTouchReach) {  // a stray touch: not counted
+        if (++touchMisses_ >= 3) {  // too far off to fix this way (or not trying to): back to the page
+            touchStep_ = 0;
+            touchNote_ = TouchNote::GaveUp;
+        }
+        return;
+    }
+    touchTapX_[touchStep_ - 1] = static_cast<int16_t>(x);
+    touchTapY_[touchStep_ - 1] = static_cast<int16_t>(y);
+    touchMisses_ = 0;
+    if (touchStep_ < kTouchTargets) {
+        touchStep_++;
+        cue(Cue::Tick);
+        return;
+    }
+    finishTouchFit();
+}
+
+// From the taps: on each axis, where the touch really was = a * where it was reported + b.
+void Scene::finishTouchFit() {
+    auto fit = [](const int16_t* tap, int axis, float& a, float& b) {
+        float mr = 0, mt = 0;
+        float target[kTouchTargets];
+        for (int i = 0; i < kTouchTargets; i++) {
+            int tx, ty;
+            touchTarget(i + 1, tx, ty);
+            target[i] = static_cast<float>(axis ? ty : tx);
+            mr += tap[i];
+            mt += target[i];
+        }
+        mr /= kTouchTargets;
+        mt /= kTouchTargets;
+        float cov = 0, var = 0;
+        for (int i = 0; i < kTouchTargets; i++) {
+            cov += (tap[i] - mr) * (target[i] - mt);
+            var += (tap[i] - mr) * (tap[i] - mr);
+        }
+        const float slope = var > 1 ? cov / var : 1;
+        const float off = std::fabs(slope - 1);
+        a = off >= kTouchScaleMin && off <= kTouchScaleMax ? slope : 1;
+        b = mt - a * mr;
+    };
+    fit(touchTapX_, 0, touchFit_.ax, touchFit_.bx);
+    fit(touchTapY_, 1, touchFit_.ay, touchFit_.by);
+    touchFitReady_ = true;
+    touchStep_ = 0;
+    touchNote_ = TouchNote::Fixed;
+    touchDotX_ = -1;
+    cue(Cue::Happy);
 }
 Scene::Rect Scene::wifiSetupAreaRaw() const { return {S / 2 - 208, kSetY + kSetH - 84, 196, 72}; }
 Scene::Rect Scene::updateAreaRaw() const { return {kSetX + 16, kSetY + kSetH - 160, kSetW - 32, 68}; }
@@ -826,6 +928,10 @@ void Scene::handle(const Gesture& g) {
         }
         return;
     }
+    if (overlay_ == Overlay::Touch) {
+        if (g.type == GestureType::Tap) touchPageTap(g.x, g.y);
+        return;
+    }
     if (overlay_ == Overlay::Settings) {
         if (g.type != GestureType::Tap) return;
         for (int row = 0; row < kSettingRows; row++) {
@@ -849,6 +955,14 @@ void Scene::handle(const Gesture& g) {
         }
         if (privacyArea().contains(g.x, g.y)) {
             privacyRequest_ = true;
+            cue(Cue::Tick);
+            return;
+        }
+        if (touchButtonArea().contains(g.x, g.y)) {
+            overlay_ = Overlay::Touch;
+            touchStep_ = 0;
+            touchNote_ = TouchNote::None;
+            touchDotX_ = -1;
             cue(Cue::Tick);
             return;
         }
@@ -3396,6 +3510,7 @@ void Scene::draw(Canvas& c) {
     if (overlay_ == Overlay::Trails) drawTrails(c);
     if (overlay_ == Overlay::Settings) drawSettings(c);
     if (overlay_ == Overlay::Wifi) drawWifi(c);
+    if (overlay_ == Overlay::Touch) drawTouch(c);
     if (overlay_ == Overlay::Name) drawNaming(c);
     if (overlay_ == Overlay::StartOver) drawStartOver(c);
     if (overlay_ == Overlay::Game) drawGame(c);
@@ -6012,20 +6127,65 @@ void Scene::drawSettings(Canvas& c) {
             c.fillRoundRect(240 - w / 2 + i * (pip + gap), y + 48.0f, pip, 8, 4, i < lit ? kGold : off);
     }
 
+    const int bs = fourSettingButtons() && bigText_ ? 1 : 2;  // four narrow buttons: big text a size down
     Rect o = startOverArea(), d = settingsDoneArea();
     c.fillRoundRect(o.x, o.y + 4, o.w, o.h - 8, 14, 0xD9CFBC);
-    label(c, {o.x, o.y + 4, o.w, o.h - 8}, "START OVER", 2, 0x7A2E1E);
+    label(c, {o.x, o.y + 4, o.w, o.h - 8}, "START OVER", bs, 0x7A2E1E);
     if (wifiAvailable_) {
         Rect w = wifiButtonArea();
         c.fillRoundRect(w.x, w.y + 4, w.w, w.h - 8, 14, 0x6E8F5A);
-        label(c, {w.x, w.y + 4, w.w, w.h - 8}, "WI-FI", 2, kUiLight);
+        label(c, {w.x, w.y + 4, w.w, w.h - 8}, "WI-FI", bs, kUiLight);
     } else if (privacyAvailable_) {
         Rect w = privacyArea();
         c.fillRoundRect(w.x, w.y + 4, w.w, w.h - 8, 14, 0xD9CFBC);
-        label(c, {w.x, w.y + 4, w.w, w.h - 8}, "PRIVACY", 2, ink);
+        label(c, {w.x, w.y + 4, w.w, w.h - 8}, "PRIVACY", bs, ink);
+    }
+    if (touchAvailable_) {
+        Rect t = touchButtonArea();
+        c.fillRoundRect(t.x, t.y + 4, t.w, t.h - 8, 14, 0xD9CFBC);
+        label(c, {t.x, t.y + 4, t.w, t.h - 8}, "TOUCH", bs, ink);
     }
     c.fillRoundRect(d.x, d.y + 4, d.w, d.h - 8, 14, kButton);
+    label(c, {d.x, d.y + 4, d.w, d.h - 8}, "DONE", bs, kUiLight);
+}
+
+// The touch page: a dot where each tap landed; or, fixing it, one target at a time.
+void Scene::drawTouch(Canvas& c) {
+    const Rgb ink = 0x3B2A1E, faint = 0x8A7A66, red = 0xC0392B;
+    c.tint(0x000000, 0.55f);
+    c.fillRoundRect(kSetX, kSetY, kSetW, kSetH, 20, kUiLight);
+    if (touchStep_ > 0) {
+        int tx, ty;
+        touchTarget(touchStep_, tx, ty);
+        char n[16];
+        std::snprintf(n, sizeof n, "%d OF %d", touchStep_, kTouchTargets);
+        const float y0 = ty < 200 ? 268.0f : kSetY + 16.0f;  // the words keep clear of the target
+        const float y = para(c, 240, y0, touchMisses_ ? "TAP RIGHT ON THE TARGET" : "TAP THE MIDDLE OF THE TARGET", 2, ink, 380);
+        c.text(240, y + 2, n, ts(2), faint, Align::Center);
+        c.fillCircle(tx, ty, 36, kButton);
+        c.fillCircle(tx, ty, 29, kUiLight);
+        c.fillCircle(tx, ty, 20, kButton);
+        c.fillCircle(tx, ty, 13, kUiLight);
+        c.fillCircle(tx, ty, 6, red);
+        return;
+    }
+    c.text(240, kSetY + 12, "TOUCH", 3, ink, Align::Center);
+    const char* words = touchNote_ == TouchNote::Fixed    ? "ALL SET! TAP ANYWHERE TO CHECK IT."
+                        : touchNote_ == TouchNote::Reset  ? "BACK TO HOW IT CAME. TAP ANYWHERE TO CHECK IT."
+                        : touchNote_ == TouchNote::GaveUp ? "THOSE TAPS WERE FAR FROM THE TARGET. TAP FIX IT TO TRY AGAIN."
+                                                          : "TAP ANYWHERE. A DOT SHOWS WHERE THE TOUCH LANDED. IF IT'S OFF, TAP FIX IT.";
+    para(c, 240, kSetY + 52, words, 2, touchNote_ == TouchNote::Fixed ? 0x3F7A3A : ink, 380);
+    Rect f = touchFixArea(), r = touchResetArea(), d = touchDoneArea();
+    c.fillRoundRect(f.x, f.y + 4, f.w, f.h - 8, 14, 0x6E8F5A);
+    label(c, {f.x, f.y + 4, f.w, f.h - 8}, "FIX IT", 2, kUiLight);
+    c.fillRoundRect(r.x, r.y + 4, r.w, r.h - 8, 14, 0xD9CFBC);
+    label(c, {r.x, r.y + 4, r.w, r.h - 8}, "RESET", 2, ink);
+    c.fillRoundRect(d.x, d.y + 4, d.w, d.h - 8, 14, kButton);
     label(c, {d.x, d.y + 4, d.w, d.h - 8}, "DONE", 2, kUiLight);
+    if (touchDotX_ >= 0) {
+        c.fillCircle(touchDotX_, touchDotY_, 11, 0xFFFFFF);
+        c.fillCircle(touchDotX_, touchDotY_, 8, red);
+    }
 }
 
 // The Wi-Fi page: what's saved, and the steps while the setup hotspot is up.

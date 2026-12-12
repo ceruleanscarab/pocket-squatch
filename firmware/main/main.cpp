@@ -320,6 +320,20 @@ void gameLoop(void*) {
         }
         if (cloud::takePing()) gScene.startFindMe();  // lost and looked for: light up and call out
         gScene.setSetupPhoneJoined(wifisetup::state() == wifisetup::State::Running && wifisetup::phonesJoined() > 0);
+#if CONFIG_SQUATCH_BOARD_AMOLED_175
+        {  // Settings > Touch: a measured correction to fold in and keep, or back to the built-in numbers
+            Scene::TouchFit fit;
+            if (gScene.takeTouchFit(fit)) {
+                const board_touch_cal_t c = board_touch_cal_adjust(fit.ax, fit.bx, fit.ay, fit.by);
+                const float v[4] = {c.ax, c.bx, c.ay, c.by};
+                storage::saveTouchCal(v);
+            }
+            if (gScene.takeTouchReset()) {
+                board_touch_cal_set(nullptr);
+                storage::clearTouchCal();
+            }
+        }
+#endif
         if (gScene.takeFactoryReset()) {  // "like new": erase it all and start as out of the box
             ESP_LOGW(TAG, "erasing everything (like new) and restarting");
             ota::keep();  // a restart asked for: not a crash, so no going back to the last build
@@ -488,9 +502,19 @@ extern "C" void app_main(void) {
     gScene.setBigText(true);  // 466x466 on a 1.75" circle: small, like the 1.8"
     gScene.setRound(true);    // ...and round: everything that matters inside the circle
     gScene.setTouchSlop(30);
+    gScene.setTouchCalAvailable(true);  // Settings > Touch: its touch layer is a little off its picture
 #endif
     sleepInit();
     ESP_ERROR_CHECK(board_init());
+#if CONFIG_SQUATCH_BOARD_AMOLED_175
+    {
+        float v[4];
+        if (storage::loadTouchCal(v)) {
+            const board_touch_cal_t c = {v[0], v[1], v[2], v[3]};
+            board_touch_cal_set(&c);
+        }
+    }
+#endif
     gHavePower = power::init(board_i2c(), kChargeMa, kTrickleMa);
     if (gHavePower) power::keyInit();
     audio::init(board_i2c(), kAudioRail && gHavePower);

@@ -1866,6 +1866,111 @@ static void testNoTrails() {
     CHECK(p.scene.overlay() == Scene::Overlay::Settings);
 }
 
+static void testTouchCalibration() {
+    std::printf("touch calibration: a TOUCH button on the settings page, a dot for each tap, and a fit from five targets\n");
+    auto apart = [](const Scene::Rect& a, const Scene::Rect& b) {
+        return a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+    };
+    std::vector<uint16_t> fb(Scene::kSize * Scene::kSize);
+    Canvas c(fb.data(), Scene::kSize, Scene::kSize);
+    auto open = [&](Driver& d) {
+        d.openTray();
+        d.pressSlot(Scene::Slot::More);
+        d.pressSlot(Scene::Slot::Settings);
+    };
+    {
+        Driver d;  // not offered: no button, and the other buttons where they were
+        d.scene.setWifiAvailable("POCKET-PONY");
+        open(d);
+        CHECK(d.scene.touchButtonArea().w == 0);
+        CHECK(d.scene.wifiButtonArea().w == 132);
+    }
+    for (int round = 0; round < 2; round++) {
+        Driver d;
+        d.scene.setSpecies(Scene::Species::Horse);
+        d.scene.setBigText(round);
+        d.scene.setRound(round);
+        d.scene.setWifiAvailable("POCKET-PONY");
+        d.scene.setTouchCalAvailable(true);
+        open(d);
+        const Scene::Rect four[4] = {d.scene.startOverArea(), d.scene.wifiButtonArea(), d.scene.touchButtonArea(),
+                                     d.scene.settingsDoneArea()};
+        for (int i = 0; i < 4; i++) {
+            CHECK(four[i].w >= 64 && four[i].h >= 64);
+            for (int j = i + 1; j < 4; j++) CHECK(apart(four[i], four[j]));
+        }
+        d.scene.draw(c);
+        d.tap(four[2]);
+        CHECK(d.scene.overlay() == Scene::Overlay::Touch && d.scene.touchStep() == 0);
+        const Scene::Rect three[3] = {d.scene.touchFixArea(), d.scene.touchResetArea(), d.scene.touchDoneArea()};
+        for (int i = 0; i < 3; i++) {
+            CHECK(three[i].w >= 64 && three[i].h >= 64);
+            for (int j = i + 1; j < 3; j++) CHECK(apart(three[i], three[j]));
+        }
+        d.tap(150, 200);  // a tap anywhere only shows a dot
+        d.scene.draw(c);
+        CHECK(d.scene.overlay() == Scene::Overlay::Touch && d.scene.touchStep() == 0);
+        Scene::TouchFit f;
+        CHECK(!d.scene.takeTouchFit(f) && !d.scene.takeTouchReset());
+
+        // The touch reads 7 px right of and 12 px below the finger: every tap lands there.
+        d.tap(three[0]);
+        for (int i = 1; i <= Scene::kTouchTargets; i++) {
+            CHECK(d.scene.touchStep() == i);
+            d.scene.draw(c);
+            int tx, ty;
+            Scene::touchTarget(i, tx, ty);
+            CHECK(!d.scene.takeTouchFit(f));
+            d.tap(tx + 7, ty + 12);
+        }
+        CHECK(d.scene.touchStep() == 0 && d.scene.overlay() == Scene::Overlay::Touch);
+        CHECK(d.scene.takeTouchFit(f) && !d.scene.takeTouchFit(f));
+        CHECK(f.ax == 1 && f.ay == 1 && std::fabs(f.bx + 7) < 0.01f && std::fabs(f.by + 12) < 0.01f);
+        d.scene.draw(c);
+
+        // A little scatter is still only a shift: five taps can't measure a small scale.
+        d.tap(three[0]);
+        const int jx[5] = {3, -4, 6, 0, -5}, jy[5] = {-2, 5, 1, -6, 2};
+        for (int i = 1; i <= Scene::kTouchTargets; i++) {
+            int tx, ty;
+            Scene::touchTarget(i, tx, ty);
+            d.tap(tx + jx[i - 1], ty + jy[i - 1]);
+        }
+        CHECK(d.scene.takeTouchFit(f));
+        CHECK(f.ax == 1 && f.ay == 1 && std::fabs(f.bx) < 1 && std::fabs(f.by) < 1);
+
+        // A touch layer that reads 10% small about the middle: the scale is found too.
+        d.tap(three[0]);
+        for (int i = 1; i <= Scene::kTouchTargets; i++) {
+            int tx, ty;
+            Scene::touchTarget(i, tx, ty);
+            d.tap(240 + (tx - 240) * 9 / 10, 240 + (ty - 240) * 9 / 10);
+        }
+        CHECK(d.scene.takeTouchFit(f));
+        CHECK(std::fabs(f.ax - 1.111f) < 0.02f && std::fabs(f.ay - 1.111f) < 0.02f);
+        CHECK(std::fabs(f.ax * 240 + f.bx - 240) < 2 && std::fabs(f.ay * 104 + f.by - 89) < 3);
+
+        // Taps nowhere near the target don't count; three of them go back to the page with nothing changed.
+        d.tap(three[0]);
+        d.tap(240, 240);
+        CHECK(d.scene.touchStep() == 2);
+        d.tap(240, 400);
+        d.tap(240, 400);
+        CHECK(d.scene.touchStep() == 2);
+        d.scene.draw(c);
+        d.tap(240, 400);
+        CHECK(d.scene.touchStep() == 0 && !d.scene.takeTouchFit(f));
+        d.scene.draw(c);
+
+        d.tap(three[1]);  // reset
+        CHECK(d.scene.takeTouchReset() && !d.scene.takeTouchReset());
+        CHECK(d.scene.overlay() == Scene::Overlay::Touch);
+        d.scene.draw(c);
+        d.tap(three[2]);  // done: back to the settings
+        CHECK(d.scene.overlay() == Scene::Overlay::Settings);
+    }
+}
+
 static void testFindMe() {
     std::printf("find me: wakes the screen, calls loudly every few seconds, and a touch stops it\n");
     for (int horse = 0; horse < 2; horse++) {
@@ -2143,6 +2248,7 @@ static void testRoundLayout() {
     d.scene.setRound(true);
     d.scene.setWifiAvailable("POCKET-PONY");
     d.scene.setFactoryResetAvailable(true);
+    d.scene.setTouchCalAvailable(true);
     d.scene.setBackupCode("K7QM-2XHT-9BFA-WP4D");
     d.scene.setUpdateStatus(Scene::UpdateStatus::Idle, 412, 0);
     d.scene.setBattery(80, false);
@@ -2171,6 +2277,25 @@ static void testRoundLayout() {
     in(d, "settings done", d.scene.settingsDoneArea());
     in(d, "start over", d.scene.startOverArea());
     in(d, "wi-fi button", d.scene.wifiButtonArea());
+    in(d, "touch button", d.scene.touchButtonArea());
+    d.tap(d.scene.touchButtonArea());
+    d.tap(150, 200);
+    shot(d, "touch");
+    in(d, "touch fix", d.scene.touchFixArea());
+    in(d, "touch reset", d.scene.touchResetArea());
+    in(d, "touch done", d.scene.touchDoneArea());
+    d.tap(d.scene.touchFixArea());
+    shot(d, "touch-target-1");
+    d.tap(240, 240);
+    shot(d, "touch-target-2");
+    for (int i = 2; i <= Scene::kTouchTargets; i++) {
+        int tx, ty;
+        Scene::touchTarget(i, tx, ty);
+        in(d, "touch target", Scene::Rect{tx - 36, ty - 36, 72, 72});
+        d.tap(tx, ty);
+    }
+    shot(d, "touch-fixed");
+    d.tap(d.scene.touchDoneArea());
     d.tap(d.scene.wifiButtonArea());
     d.scene.setWifiStatus(Scene::WifiStatus::Joined, "HOME WI-FI");
     shot(d, "wifi");
@@ -2283,6 +2408,7 @@ int main() {
     testOwnerName();
     testShowRibbon();
     testRoundLayout();
+    testTouchCalibration();
 
     std::printf("\n%d checks, %d failed\n", gChecks, gFailures);
     return gFailures ? 1 : 0;

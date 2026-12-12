@@ -42,6 +42,18 @@ void board_present(void);
 // corners show (true); see Scene::roundZoomedOut. Changes over a few frames.
 void board_round_view(bool page);
 
+// The round 1.75C only: its touch layer doesn't sit quite on its picture, and not every board is the
+// same, so the correction can be measured on the board (Settings > Touch) and kept. On each axis a
+// touch's place on the panel, in panel px, is a * (PANEL - 1 - what the chip reads) + b.
+typedef struct {
+    float ax, bx, ay, by;
+} board_touch_cal_t;
+void board_touch_cal_set(const board_touch_cal_t* cal);  // NULL: the built-in numbers
+board_touch_cal_t board_touch_cal_get(void);
+// Folds in a correction measured in scene px as the scene is showing now (Scene::TouchFit:
+// where the touch really was = a * where it was reported + b), and returns the result to keep.
+board_touch_cal_t board_touch_cal_adjust(float ax, float bx, float ay, float by);
+
 void board_backlight(int percent);  // on the AMOLED: the panel's own brightness
 // The panel itself asleep (false) or awake (true), for the screen-off time. The AMOLED's
 // sleep mode draws almost nothing; the LCD board just keeps its backlight off.

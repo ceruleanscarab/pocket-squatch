@@ -54,10 +54,11 @@ static const char* TAG = "board";
 #define ADDR_CST9217 0x5A
 
 #define PANEL 466
-#define TOUCH_DX 18  // the touch layer's offset from the picture, in panel px (measured, roughly)
-#define TOUCH_DY 6
-// While the touch is being calibrated: a red dot where each touch lands, for a second and a half.
-#define TOUCH_DOT 1
+// The touch layer's offset from the picture, in panel px, until it's measured on the board itself
+// (Settings > Touch; board_touch_cal_*). From the first board: taps read about 18 px left; the 6 px
+// down that went with it put touches a little low, so that's 2 now.
+#define TOUCH_DX 18
+#define TOUCH_DY 2
 #define X_GAP 6  // the CO5300's first visible column
 
 // The scene's 480 as shown: the whole panel, or a little smaller while a page is open. Every size in
@@ -85,8 +86,7 @@ static uint16_t* s_stripe[2];
 static SemaphoreHandle_t s_stripe_free;
 static bool s_cleared;
 
-static volatile int s_dot_x = -1, s_dot_y = -1;
-static volatile TickType_t s_dot_at;
+static board_touch_cal_t s_cal = {1, TOUCH_DX, 1, TOUCH_DY};
 static uint16_t s_src[PANEL];
 static uint8_t s_frac[PANEL];
 static volatile int s_out = OUT_FULL, s_off = 0;  // the size showing now, and where it starts
@@ -343,17 +343,6 @@ static void present_task(void* arg) {
 
 void board_present(void) {
     if (!s_panel) return;
-#if TOUCH_DOT
-    if (s_dot_x >= 0 && xTaskGetTickCount() - s_dot_at < pdMS_TO_TICKS(1500)) {
-        uint16_t* b = s_scene[s_draw];
-        for (int dy = -9; dy <= 9; dy++)
-            for (int dx = -9; dx <= 9; dx++) {
-                int x = s_dot_x + dx, y = s_dot_y + dy, r2 = dx * dx + dy * dy;
-                if (x < 0 || y < 0 || x >= BOARD_WIDTH || y >= BOARD_HEIGHT || r2 > 81) continue;
-                b[y * BOARD_WIDTH + x] = r2 > 49 ? 0xFFFF : 0xF800;  // red, ringed in white
-            }
-    }
-#endif
     xSemaphoreTake(s_frame_done, portMAX_DELAY);
     s_showing = s_scene[s_draw];
     s_draw ^= 1;
@@ -382,6 +371,34 @@ void board_backlight(int percent) {
 
 static int s_raw_x, s_raw_y;  // the first finger's raw position, for the log
 
+// A calibration that would put touches nowhere near the picture is not believed.
+static bool cal_sane(const board_touch_cal_t* c) {
+    return c->ax > 0.8f && c->ax < 1.25f && c->ay > 0.8f && c->ay < 1.25f && c->bx > -90 && c->bx < 90 &&
+           c->by > -90 && c->by < 90;
+}
+
+void board_touch_cal_set(const board_touch_cal_t* cal) {
+    const board_touch_cal_t built_in = {1, TOUCH_DX, 1, TOUCH_DY};
+    s_cal = cal && cal_sane(cal) ? *cal : built_in;
+    ESP_LOGI(TAG, "touch calibration: x %.3f %+.1f, y %.3f %+.1f%s", s_cal.ax, s_cal.bx, s_cal.ay, s_cal.by,
+             cal && cal_sane(cal) ? "" : " (built in)");
+}
+
+board_touch_cal_t board_touch_cal_get(void) { return s_cal; }
+
+// The scene saw sx = (p - off + 0.5) * 480 / shown for a touch at panel p, and wants a * sx + b:
+// that's the touch at panel a * p + (1 - a) * (off - 0.5) + b * shown / 480.
+board_touch_cal_t board_touch_cal_adjust(float ax, float bx, float ay, float by) {
+    const float off = (float)s_off - 0.5f, k = (float)s_out / BOARD_WIDTH;
+    const board_touch_cal_t next = {
+        ax * s_cal.ax, ax * s_cal.bx + (1 - ax) * off + bx * k,
+        ay * s_cal.ay, ay * s_cal.by + (1 - ay) * off + by * k,
+    };
+    if (cal_sane(&next)) board_touch_cal_set(&next);
+    else ESP_LOGW(TAG, "touch calibration not believed: x %.3f %+.1f, y %.3f %+.1f", next.ax, next.bx, next.ay, next.by);
+    return s_cal;
+}
+
 // One read of the CST9217: up to two fingers, 5 bytes each (the second starts 2 bytes later), the
 // count in byte 5, an ack (0xAB) in byte 6; then the ack is written back.
 int board_read_touch(board_touch_t* out, int max) {
@@ -399,20 +416,17 @@ int board_read_touch(board_touch_t* out, int max) {
         const uint8_t* d = buf + i * 5 + (i ? 2 : 0);
         if ((d[0] & 0x0F) != 0x06) continue;  // 6: touching
         int px = (d[1] << 4) | (d[3] >> 4), py = (d[2] << 4) | (d[3] & 0x0F);
-        // The touch layer sits turned half a turn from the picture (seen on the first board, 2026-12-08).
-        // It also reads about 18 px left of (and a little above) the finger: centre taps came out near
-        // 215,225 instead of 233,233.
+        // The touch layer sits turned half a turn from the picture (seen on the first board, 2026-12-08),
+        // and a little off it: s_cal (the built-in numbers, or measured on Settings > Touch).
         const int rx = px, ry = py;
-        px = PANEL - 1 - px + TOUCH_DX;
-        py = PANEL - 1 - py + TOUCH_DY;
+        const float fx = s_cal.ax * (PANEL - 1 - px) + s_cal.bx, fy = s_cal.ay * (PANEL - 1 - py) + s_cal.by;
         const int off = s_off, shown = s_out;
-        float sx = (px - off + 0.5f) * BOARD_WIDTH / shown, sy = (py - off + 0.5f) * BOARD_HEIGHT / shown;
+        float sx = (fx - off + 0.5f) * BOARD_WIDTH / shown, sy = (fy - off + 0.5f) * BOARD_HEIGHT / shown;
         if (sx < 0) sx = 0;
         if (sy < 0) sy = 0;
         if (sx > BOARD_WIDTH - 1) sx = BOARD_WIDTH - 1;
         if (sy > BOARD_HEIGHT - 1) sy = BOARD_HEIGHT - 1;
         if (count == 0) s_raw_x = rx, s_raw_y = ry;
-        if (count == 0) s_dot_x = (int)sx, s_dot_y = (int)sy, s_dot_at = xTaskGetTickCount();
         out[count].track = (uint8_t)(d[0] >> 4);
         out[count].x = (int16_t)sx;
         out[count].y = (int16_t)sy;

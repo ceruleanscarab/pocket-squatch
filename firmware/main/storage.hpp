@@ -48,6 +48,11 @@ void setWelcomed();
 // not to copy menuconfig's Wi-Fi and town back in, so the next start is as out of the box.
 // Restart straight after.
 void eraseAll();
+// The round board's touch calibration, measured on Settings > Touch: four numbers (see
+// board_touch_cal_t). Kept apart from the pet; "like new" erases it with the rest.
+bool loadTouchCal(float out[4]);
+void saveTouchCal(const float cal[4]);
+void clearTouchCal();
 // The town to look up the first time it's online: one saved from menuconfig, if any.
 bool townToFind(char* out, size_t n);
 

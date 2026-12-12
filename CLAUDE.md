@@ -111,6 +111,9 @@ Wiki: https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-4B
   open it at once; once a phone joins (`wifisetup::phonesJoined`) the screen shows a second code for http://192.168.4.1/.
   Start over on the boards has a fourth choice, "like new" (`setFactoryResetAvailable`, confirmed by a second tap):
   `storage::eraseAll` erases NVS, sets `nodefaults` so menuconfig's Wi-Fi and town aren't copied back, and restarts.
+  When the join after setup fails, the Wi-Fi page says why: `netjoin::why()` sorts the driver's disconnect reason into
+  `netjoin::Why` (same order as `Scene::WifiFail`: not found, password, no answer, weak, no address), main.cpp passes
+  it with the raw code to `Scene::setWifiFail`, and the page shows "COULDN'T JOIN (code)" and `wifiFailAdvice()`.
 - Boarding stable (More > Stable; "Sitter" for the Bigfoot): `Sim::board`, save version 3 (days at the stable don't count for the show). While boarded nothing
   happens and it doesn't age (`born` and the rate-limit clocks shift by the time away); it comes home fed and clean.
 - Animal visitors (`Scene::Visitor`, both editions): every 4-10 minutes with the screen on, one comes by for a while,

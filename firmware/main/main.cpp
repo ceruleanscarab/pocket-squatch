@@ -381,7 +381,15 @@ void gameLoop(void*) {
             switch (ws) {
                 case wifisetup::State::Running: gScene.setWifiStatus(Scene::WifiStatus::SetupRunning, net); break;
                 case wifisetup::State::Checking: gScene.setWifiStatus(Scene::WifiStatus::Checking, net); break;
-                case wifisetup::State::Failed: gScene.setWifiStatus(Scene::WifiStatus::Failed, net); break;
+                case wifisetup::State::Failed: {
+                    int why = 0, code = 0;
+                    wifisetup::failure(why, code);
+                    // netjoin::Why and Scene::WifiFail list the same reasons in the same order
+                    gScene.setWifiFail(why >= 0 && why <= static_cast<int>(Scene::WifiFail::Other)
+                                           ? static_cast<Scene::WifiFail>(why) : Scene::WifiFail::Other, code);
+                    gScene.setWifiStatus(Scene::WifiStatus::Failed, net);
+                    break;
+                }
                 case wifisetup::State::Joined: {
                     gScene.setWifiStatus(Scene::WifiStatus::Joined, net);
                     char town[40];

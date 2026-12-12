@@ -565,6 +565,18 @@ void Scene::drawQr(Canvas& c, float cx, float y, int m) const {
             if (qrcodegen_getModule(qr, q, r)) c.fillRect(x0 + (q + quiet) * m, y0 + (r + quiet) * m, m, m, 0x000000);
 }
 
+// What to try, for the reason the board couldn't join. Short: it shares the page with the buttons.
+const char* Scene::wifiFailAdvice() const {
+    switch (wifiFail_) {
+        case WifiFail::NotFound: return "CAN'T SEE THAT NETWORK. IT NEEDS 2.4 GHZ WI-FI, CLOSE BY.";
+        case WifiFail::Password: return "WRONG PASSWORD? TAP SET UP AND TYPE IT AGAIN.";
+        case WifiFail::NoAnswer: return "THE ROUTER DIDN'T LET IT IN. MOVE CLOSER, CHECK THE PASSWORD, OR USE WPA2.";
+        case WifiFail::Weak: return "THE SIGNAL IS TOO WEAK HERE. MOVE CLOSER TO THE ROUTER.";
+        case WifiFail::NoAddress: return "IT JOINED, BUT THE ROUTER GAVE IT NO ADDRESS. TAP SET UP TO TRY AGAIN.";
+        default: return "CHECK THE PASSWORD AND TAP SET UP TO TRY AGAIN";
+    }
+}
+
 void Scene::setWifiStatus(WifiStatus st, const char* ssid) {
     wifiStatus_ = st;
     if (st != WifiStatus::SetupRunning) setupPhone_ = false;
@@ -6257,12 +6269,11 @@ void Scene::drawWifi(Canvas& c) {
             line(wifiSsid_, 2, ink);
             break;
         case WifiStatus::Failed:
-            std::snprintf(buf, sizeof buf, "COULDN'T JOIN");
+            if (wifiFailCode_) std::snprintf(buf, sizeof buf, "COULDN'T JOIN (%d)", wifiFailCode_);
+            else std::snprintf(buf, sizeof buf, "COULDN'T JOIN");
             line(buf, 2, bad);
             line(wifiSsid_, 2, ink);
-            y += 6;
-            line("CHECK THE PASSWORD", 2, faint);
-            line("AND TAP SET UP TO TRY AGAIN", 2, faint);
+            y = para(c, 240, y + 6, wifiFailAdvice(), 2, faint, 400);
             break;
     }
     if (backupCode_[0] && !scan) {  // the backup code, to write down (between the town and the version)
@@ -6356,11 +6367,15 @@ void Scene::drawWifiBig(Canvas& c) {
             y = para(c, 240, y + 6, "CHECKING...", 2, ink, w);
             para(c, 240, y, wifiSsid_, 2, ink, w);
             break;
-        case WifiStatus::Failed:
-            y = para(c, 240, y + 6, "COULDN'T JOIN", 2, bad, w);
+        case WifiStatus::Failed: {
+            char head[32];
+            if (wifiFailCode_) std::snprintf(head, sizeof head, "COULDN'T JOIN (%d)", wifiFailCode_);
+            else std::snprintf(head, sizeof head, "COULDN'T JOIN");
+            y = para(c, 240, y + 6, head, 2, bad, w);
             y = para(c, 240, y, wifiSsid_, 2, ink, w) + 8;
-            para(c, 240, y, "CHECK THE PASSWORD AND TAP SET UP TO TRY AGAIN", 2, faint, w);
+            y = para(c, 240, y, wifiFailAdvice(), 2, faint, w);
             break;
+        }
     }
     if (updateShown()) {  // the backup code, then the version row (the steps don't leave room for them)
         if (backupCode_[0]) {

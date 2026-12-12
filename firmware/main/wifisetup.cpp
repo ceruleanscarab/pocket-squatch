@@ -36,6 +36,7 @@ char gTown[64], gTownFound[40];
 char gRestore[17];  // a backup code typed in, tidied ("" for none)
 std::atomic<bool> gBedtimeChanged{false}, gOwnerChanged{false};
 std::atomic<int> gPhones{0};  // phones joined to the hotspot
+std::atomic<int> gFailWhy{0}, gFailCode{0};  // after State::Failed: see failure()
 std::atomic<int> gRestoreResult{0};  // 1 brought back, -1 not found
 char gNetworks[kMaxNetworks][33];
 int gNetworkCount = 0;
@@ -445,6 +446,8 @@ void setupTask(void*) {
             if (townlookup::find(gTown, here)) std::snprintf(gTownFound, sizeof gTownFound, "%s", here.name);
             else std::snprintf(gTownFound, sizeof gTownFound, "TOWN NOT FOUND");
         }
+        gFailWhy = static_cast<int>(netjoin::why());
+        gFailCode = netjoin::whyCode();
         netjoin::leave();
         gState = ok ? State::Joined : State::Failed;
         ESP_LOGI(TAG, "\"%s\": %s", gSsid, ok ? "joined" : "couldn't join");
@@ -456,6 +459,11 @@ void setupTask(void*) {
 }
 
 }  // namespace
+
+void failure(int& why, int& code) {
+    why = gFailWhy;
+    code = gFailCode;
+}
 
 void start(const char* hotspotName) {
     if (gState == State::Running || gState == State::Checking) return;

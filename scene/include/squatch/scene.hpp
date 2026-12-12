@@ -247,6 +247,14 @@ public:
     enum class WifiStatus : uint8_t { NotSet, Saved, Joined, SetupRunning, Checking, Failed };
     void setWifiAvailable(const char* hotspotName);  // the board can do it; its setup hotspot's name
     void setWifiStatus(WifiStatus st, const char* ssid);
+    // With Failed: why, as far as the router said, so the page can say what to try. code is the
+    // Wi-Fi driver's own number, shown small beside "COULDN'T JOIN" (0 hides it).
+    enum class WifiFail : uint8_t { Unknown, NotFound, Password, NoAnswer, Weak, NoAddress, Other };
+    void setWifiFail(WifiFail why, int code) {
+        wifiFail_ = why;
+        wifiFailCode_ = code;
+    }
+    const char* wifiFailAdvice() const;
     void setWifiTown(const char* name);  // shown under the network: where the weather and clock are for
     // 1: start the setup hotspot, 2: stop it; 0 nothing. Once per press.
     int takeWifiRequest();
@@ -723,6 +731,8 @@ private:
     void drawVisitor(Canvas& c, bool behind);
     bool wifiAvailable_ = false;
     WifiStatus wifiStatus_ = WifiStatus::NotSet;
+    WifiFail wifiFail_ = WifiFail::Unknown;
+    int wifiFailCode_ = 0;
     UpdateStatus updateStatus_ = UpdateStatus::Unavailable;
     int updateBuild_ = 0, updatePercent_ = 0;
     char backupCode_[24] = {};

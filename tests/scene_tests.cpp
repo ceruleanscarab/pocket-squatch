@@ -2318,6 +2318,18 @@ static void testRoundLayout() {
     in(d, "wi-fi setup", d.scene.wifiSetupArea());
     in(d, "wi-fi done", d.scene.wifiDoneArea());
     in(d, "update", d.scene.updateArea());
+    {  // couldn't join: each reason's advice is drawn above the buttons and the version row
+        const Scene::WifiFail whys[] = {Scene::WifiFail::NotFound, Scene::WifiFail::Password, Scene::WifiFail::NoAnswer,
+                                        Scene::WifiFail::Weak, Scene::WifiFail::NoAddress, Scene::WifiFail::Unknown};
+        const char* names[] = {"wifi-fail-notfound", "wifi-fail-password", "wifi-fail-noanswer", "wifi-fail-weak",
+                               "wifi-fail-noaddress", "wifi-fail-unknown"};
+        for (int i = 0; i < 6; i++) {
+            d.scene.setWifiFail(whys[i], i == 5 ? 0 : 200 + i);
+            d.scene.setWifiStatus(Scene::WifiStatus::Failed, "THEOUTLANDS-HOME-24");
+            CHECK(d.scene.wifiFailAdvice()[0] != 0);
+            shot(d, names[i]);
+        }
+    }
     d.scene.setWifiStatus(Scene::WifiStatus::SetupRunning, "");
     shot(d, "wifi-setup");
     d.tap(d.scene.wifiDoneArea());

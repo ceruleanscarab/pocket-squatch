@@ -25,6 +25,9 @@ void town(char* out, size_t n);
 // A pet asked for by its backup code: 1 brought back (cloud::takeRestored has it), -1 the code
 // had no backup, 0 none asked for.
 int restoreResult();
+// After State::Failed: why the board couldn't join (a netjoin::Why as a number, and the Wi-Fi
+// driver's own reason code).
+void failure(int& why, int& code);
 // How many phones have joined the hotspot (while it's up).
 int phonesJoined();
 

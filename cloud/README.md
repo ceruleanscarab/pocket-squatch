@@ -30,6 +30,29 @@ the page asks api.ipify.org for the phone's IPv4 address and sends that too; the
 it only when the phone came over IPv6. Someone who knew a home's address could make its toy
 call out for a while, nothing more, and the answer never says whether any toy was found.
 
+## Home base: is it working for them?
+
+**Check on it.** On the same page, type the toy's backup code and press **Check on it**: it says when
+the toy was first set up, when it was last heard from (to within a few hours), when it last backed
+up, and its **tag**: six characters made from the code, safe to show anyone.
+
+**A message when it's set up.** With a Discord webhook saved as a secret, the Worker posts one line
+the first time a toy checks in (its first backup goes out right after its Wi-Fi is set up), and
+again when a toy comes back after three or more days of quiet, which is what a gift does: set up
+and tried at home, wrapped, then opened. The line has the tag, never the code, and nothing about
+where the toy is or who has it. To turn it on, make a webhook in Discord (a channel's Edit Channel >
+Integrations > Webhooks > New Webhook > Copy Webhook URL), then
+
+```
+cd cloud
+npx wrangler secret put DISCORD_WEBHOOK
+npx wrangler deploy
+```
+
+and paste the address when asked. It lives only in Cloudflare, not in this repository. Before
+wrapping a toy, press Check on it once and note its tag, so the message can be matched to it.
+`node cloud/test.mjs` tries all of this without Cloudflare.
+
 ## Set it up (once)
 
 You need a Cloudflare account (the free plan is plenty) and Node.js.

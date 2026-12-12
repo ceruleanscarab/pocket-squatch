@@ -19,10 +19,24 @@
 //                         used only when the caller came over IPv6. The answer never says how many
 //                         boards (if any) were found.
 //
+//   GET /v1/status/<CODE> whether that board has been heard from: {"seen":true,"first":ms,"last":ms,
+//                         "backup":ms,"tag":"3FA9C2"} or {"seen":false}. The page's "Check on it".
+//
+// Home base: the first time a board is heard from at all (its first backup, right after its Wi-Fi
+// is set up), and again whenever one comes back after QUIET_DAYS of silence (a gift that was set up
+// at home, wrapped, and opened), the Worker posts one line to a Discord webhook, if the secret
+// DISCORD_WEBHOOK is set (`npx wrangler secret put DISCORD_WEBHOOK`). The line carries the board's
+// tag: six characters from the hash of its code, also shown by "Check on it", so a toy can be told
+// from the others without its code going anywhere. Nothing about where it is or who has it.
+// Per board, KV keeps {"first","last"} under seen:<hash>; "last" is only rewritten every few hours.
+//
 // <CODE> is 16 characters of Crockford base32 (0-9, A-Z without I, L, O, U): 80 random bits.
 
 const CODE = /^\/v1\/save\/([0-9A-HJKMNP-TV-Z]{16})$/;
 const PING = /^\/v1\/ping\/([0-9A-HJKMNP-TV-Z]{16})$/;
+const STATUS = /^\/v1\/status\/([0-9A-HJKMNP-TV-Z]{16})$/;
+const SEEN_EVERY = 3 * 60 * 60 * 1000;  // "last heard from" is rewritten at most this often
+const QUIET_DAYS = 3;
 const PING_TTL = 2 * 60 * 60;
 const HERE_TTL = 3 * 60 * 60;
 
@@ -49,7 +63,51 @@ async function keyFor(code) {
   return "save:" + [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function ping(req, code, env) {
+const tagOf = (hash) => hash.slice(0, 6).toUpperCase();
+
+async function tellHomeBase(env, text) {
+  if (!env.DISCORD_WEBHOOK) return;
+  try {
+    await fetch(env.DISCORD_WEBHOOK, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: text }),
+    });
+  } catch (e) {}
+}
+
+// A board was heard from (a backup or its hourly ping check). hash: its key without "save:".
+async function noteSeen(env, ctx, hash) {
+  const key = "seen:" + hash, now = Date.now();
+  let seen = null;
+  try {
+    seen = await env.SAVES.get(key, "json");
+  } catch (e) {}
+  if (!seen || typeof seen.first !== "number") {
+    await env.SAVES.put(key, JSON.stringify({ first: now, last: now }));
+    ctx.waitUntil(tellHomeBase(env, `A toy just checked in for the first time. Its tag is ${tagOf(hash)}.`));
+    return;
+  }
+  const quiet = now - seen.last;
+  if (quiet < SEEN_EVERY) return;
+  await env.SAVES.put(key, JSON.stringify({ first: seen.first, last: now }));
+  if (quiet >= QUIET_DAYS * 86400000)
+    ctx.waitUntil(tellHomeBase(env, `Toy ${tagOf(hash)} is back: it checked in after ${Math.round(quiet / 86400000)} days of quiet.`));
+}
+
+async function status(req, code, env) {
+  if (req.method !== "GET") return new Response("method not allowed\n", { status: 405 });
+  const key = await keyFor(code), hash = key.slice(5);
+  const [seen, save] = await Promise.all([env.SAVES.get("seen:" + hash, "json"), env.SAVES.getWithMetadata(key, "arrayBuffer")]);
+  const backup = save && save.metadata && typeof save.metadata.at === "number" ? save.metadata.at : null;
+  const headers = { "content-type": "application/json", "cache-control": "no-store" };
+  if (!seen && !backup) return new Response(JSON.stringify({ seen: false }), { headers });
+  // A board that backed up before this was kept track of: its backup is all that's known.
+  const first = seen ? seen.first : null, last = Math.max(seen ? seen.last : 0, backup || 0);
+  return new Response(JSON.stringify({ seen: true, first, last, backup, tag: tagOf(hash) }), { headers });
+}
+
+async function ping(req, code, env, ctx) {
   const key = "ping:" + (await keyFor(code)).slice(5);
   if (req.method === "POST") {
     await env.SAVES.put(key, String(Date.now()), { expirationTtl: PING_TTL });
@@ -62,6 +120,7 @@ async function ping(req, code, env) {
   if (req.method === "GET") {
     const home = homeOf(req.headers.get("CF-Connecting-IP"));
     if (home) await env.SAVES.put(`${await hereKey(home)}:${key.slice(5)}`, "1", { expirationTtl: HERE_TTL });
+    await noteSeen(env, ctx, key.slice(5));
     if (!(await env.SAVES.get(key))) return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
     await env.SAVES.delete(key);
     return new Response("ring\n", { headers: { "cache-control": "no-store" } });
@@ -110,6 +169,8 @@ that checked in from your home in the last three hours will call out.</p>
 <p>Or, with its backup code:</p>
 <input id="code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" maxlength="24">
 <button id="go">Ping</button><button id="stop" class="quiet">Cancel the ping</button>
+<button id="check" class="quiet">Check on it</button>
+<p>Check on it says when the toy was first set up and when it was last heard from.</p>
 <p id="msg" role="status"></p>
 <script>
 const tidy=t=>{t=t.toUpperCase().replace(/[\\s-]/g,"").replace(/O/g,"0").replace(/[IL]/g,"1");return /^[0-9A-HJKMNP-TV-Z]{16}$/.test(t)?t:null};
@@ -124,18 +185,31 @@ async function here(){msg.textContent="Sending...";let ip4=null;
  try{const r=await fetch("/v1/ping-here",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ip4})});if(!r.ok)throw 0;
   msg.textContent="Sent! Any toy on this Wi-Fi should start calling out within the hour."}
  catch(e){msg.textContent="Couldn't send that. Try again in a moment."}}
+const when=t=>{const d=new Date(t),m=Math.round((Date.now()-t)/60000);
+ const ago=m<2?"just now":m<90?m+" minutes ago":m<36*60?Math.round(m/60)+" hours ago":Math.round(m/1440)+" days ago";
+ return d.toLocaleString([], {dateStyle:"medium",timeStyle:"short"})+" ("+ago+")"};
+async function check(){const c=tidy(document.getElementById("code").value);
+ if(!c){msg.textContent="That doesn't look like a backup code: 16 letters and numbers.";return}
+ try{const r=await fetch("/v1/status/"+c);if(!r.ok)throw 0;const s=await r.json();
+  if(!s.seen){msg.textContent="Not heard from yet. A toy checks in once its Wi-Fi is set up.";return}
+  msg.innerText=(s.first?"First set up: "+when(s.first)+"\\n":"")+"Last heard from: "+when(s.last)+"\\n"
+   +(s.backup?"Last backup: "+when(s.backup)+"\\n":"")+"Tag: "+s.tag}
+ catch(e){msg.textContent="Couldn't check. Try again in a moment."}}
+document.getElementById("check").onclick=check;
 document.getElementById("here").onclick=here;
 document.getElementById("go").onclick=()=>send("POST");document.getElementById("stop").onclick=()=>send("DELETE");
 </script></main></body></html>`;
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (url.pathname === "/ping" || url.pathname === "/ping/" || (url.pathname === "/" && url.hostname.startsWith("find.")))
       return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
     if (url.pathname === "/v1/ping-here") return pingHere(req, env);
     const p = url.pathname.match(PING);
-    if (p) return ping(req, p[1], env);
+    if (p) return ping(req, p[1], env, ctx);
+    const st = url.pathname.match(STATUS);
+    if (st) return status(req, st[1], env);
     const m = url.pathname.match(CODE);
     if (!m) return new Response("not found\n", { status: 404 });
     const key = await keyFor(m[1]);
@@ -150,6 +224,7 @@ export default {
       const dayKey = `${key}:${day}`;
       if (url.searchParams.get("daily") === "1" || !(await env.SAVES.get(dayKey, "arrayBuffer")))
         await env.SAVES.put(dayKey, body, { expirationTtl: WEEK });
+      await noteSeen(env, ctx, key.slice(5));
       return new Response("saved\n");
     }
 

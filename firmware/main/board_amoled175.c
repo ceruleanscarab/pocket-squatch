@@ -199,6 +199,17 @@ static void init_scaling(int out) {
     }
 }
 
+// With the screen off the chip naps between touch checks (automatic light sleep), and this build
+// lets go of every pin while it naps (CONFIG_PM_SLP_DISABLE_GPIO). On this board the panel's and the
+// touch chip's reset lines are plain pins, so each nap let them float: the touch chip was reset over
+// and over, stopped answering (I2C timeouts), and a tap could no longer wake the screen (seen
+// 2026-12-12). These pins keep their state through a nap instead.
+static void keep_pins_in_sleep(void) {
+    static const int pins[] = {PIN_LCD_RST, PIN_TP_RST, PIN_TP_INT, PIN_LCD_CS, PIN_LCD_PCLK,
+                               PIN_I2C_SDA, PIN_I2C_SCL, PIN_AMP_EN};
+    for (size_t i = 0; i < sizeof pins / sizeof pins[0]; i++) gpio_sleep_sel_dis((gpio_num_t)pins[i]);
+}
+
 static void present_task(void* arg);
 
 esp_err_t board_init(void) {
@@ -219,6 +230,7 @@ esp_err_t board_init(void) {
     xSemaphoreGive(s_frame_done);
     xTaskCreatePinnedToCore(present_task, "present", 3072, NULL, 4, NULL, 0);
     if (init_touch() != ESP_OK) ESP_LOGW(TAG, "no touch chip answered");
+    keep_pins_in_sleep();
     ESP_LOGI(TAG, "display ready: the 480x480 scene filling the circle");
     return ESP_OK;
 }
@@ -235,6 +247,7 @@ void board_speaker_amp(bool on) {
         const gpio_config_t io = {.pin_bit_mask = 1ULL << PIN_AMP_EN, .mode = GPIO_MODE_OUTPUT,
                                   .pull_down_en = GPIO_PULLDOWN_ENABLE};
         gpio_config(&io);
+        gpio_sleep_sel_dis((gpio_num_t)PIN_AMP_EN);
         configured = true;
     }
     gpio_set_level(PIN_AMP_EN, on);

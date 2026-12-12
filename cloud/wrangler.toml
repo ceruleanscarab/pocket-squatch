@@ -7,6 +7,9 @@ compatibility_date = "2026-10-01"
 # A friendly address for the ping page: https://find.bluebeetle.games (the domain's DNS is on this
 # Cloudflare account; wrangler makes the record). The workers.dev address keeps working for the boards.
 routes = [{ pattern = "find.bluebeetle.games", custom_domain = true }]
+# The boards call the workers.dev address (CONFIG_SQUATCH_CLOUD_URL). With a route set, wrangler turns
+# that address off unless it's asked for, and every board's backups and ping checks would fail.
+workers_dev = true
 
 [[kv_namespaces]]
 binding = "SAVES"
